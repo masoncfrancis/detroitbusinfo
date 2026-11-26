@@ -1,0 +1,10 @@
+[project]
+name = "detroitbusstopcmd"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Mason", email = "" }
+]
+requires-python = ">=3.15"
+dependencies = []
