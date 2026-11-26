@@ -1,10 +1,16 @@
 [project]
 name = "detroitbusstopcmd"
 version = "0.1.0"
-description = "Add your description here"
+description = "A terminal display for upcoming DDOT bus arrivals"
 readme = "README.md"
 authors = [
     { name = "Mason", email = "" }
 ]
 requires-python = ">=3.15"
-dependencies = []
+dependencies = [
+    "gtfs-realtime-bindings>=3.0.0",
+    "pandas>=3.1.1",
+    "python-dotenv>=1.2.4",
+    "requests>=2.34.2",
+    "rich>=15.0.0",
+]
