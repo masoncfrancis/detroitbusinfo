@@ -1,0 +1,1897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Detroit DDOT ConnectTen — Live Transit Art Map (Lines 1–10)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --bg-base: #07090f;
+      --panel-bg: rgba(10, 14, 24, 0.78);
+      --panel-border: rgba(148, 163, 184, 0.16);
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.45);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --map-filter: brightness(0.68) contrast(1.26) saturate(0.85);
+    }
+
+    body[data-theme="artdeco"] {
+      --bg-base: #0b0907;
+      --panel-bg: rgba(18, 14, 10, 0.82);
+      --panel-border: rgba(217, 179, 108, 0.24);
+      --accent: #eab308;
+      --accent-glow: rgba(234, 179, 8, 0.48);
+      --text-main: #fef3c7;
+      --text-muted: #c2b299;
+      --map-filter: brightness(0.62) contrast(1.3) sepia(0.32) saturate(0.75);
+    }
+
+    body[data-theme="blueprint"] {
+      --bg-base: #040b1a;
+      --panel-bg: rgba(6, 18, 42, 0.82);
+      --panel-border: rgba(96, 165, 250, 0.25);
+      --accent: #60a5fa;
+      --accent-glow: rgba(96, 165, 250, 0.5);
+      --text-main: #eff6ff;
+      --text-muted: #93c5fd;
+      --map-filter: brightness(0.72) contrast(1.22) hue-rotate(185deg) saturate(1.8);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-base);
+      color: var(--text-main);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #map {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100vh;
+      min-height: 600px;
+      background: var(--bg-base);
+      z-index: 1;
+    }
+
+    .leaflet-tile-pane {
+      filter: var(--map-filter);
+      transition: filter 0.6s ease;
+    }
+
+    .leaflet-control-attribution {
+      background: rgba(7, 9, 15, 0.65) !important;
+      color: rgba(148, 163, 184, 0.65) !important;
+      font-size: 10px !important;
+      backdrop-filter: blur(8px);
+      border-top-left-radius: 8px;
+      padding: 2px 8px !important;
+    }
+    .leaflet-control-attribution a {
+      color: rgba(148, 163, 184, 0.85) !important;
+    }
+
+    /* Ambient vignette overlay for gallery depth */
+    .map-vignette {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      background: radial-gradient(circle at 50% 50%, transparent 52%, rgba(4, 6, 12, 0.62) 100%);
+    }
+
+    .glass-panel {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Route polyline glow filter */
+    .route-glow-svg {
+      filter: drop-shadow(0 0 6px currentColor);
+    }
+
+    /* Custom Bus Marker */
+    .bus-marker-wrap {
+      position: relative;
+      width: 30px;
+      height: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .bus-halo {
+      position: absolute;
+      inset: -4px;
+      border-radius: 9999px;
+      opacity: 0.35;
+      transition: transform 0.35s ease, opacity 0.35s ease;
+    }
+
+    .bus-marker-wrap.is-near .bus-halo {
+      opacity: 0.72;
+      transform: scale(1.45);
+      animation: busPulse 1.6s ease-out infinite;
+    }
+
+    .bus-marker-wrap.is-at .bus-halo {
+      opacity: 0.95;
+      transform: scale(1.7);
+      animation: busPulse 1.05s ease-out infinite;
+    }
+
+    .bus-core {
+      position: relative;
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+      color: #05070c;
+      border: 1.5px solid rgba(255, 255, 255, 0.92);
+      box-shadow: 0 0 14px var(--bus-color, #38bdf8), 0 2px 6px rgba(0, 0, 0, 0.65);
+      z-index: 2;
+      transition: transform 0.25s ease;
+    }
+
+    .bus-marker-wrap:hover .bus-core {
+      transform: scale(1.22);
+    }
+
+    .bus-heading-arrow {
+      position: absolute;
+      top: -6px;
+      left: 50%;
+      width: 0;
+      height: 0;
+      border-left: 4px solid transparent;
+      border-right: 4px solid transparent;
+      border-bottom: 6px solid rgba(255, 255, 255, 0.92);
+      transform-origin: 50% 17px;
+      z-index: 1;
+      filter: drop-shadow(0 0 3px rgba(0,0,0,0.8));
+    }
+
+    @keyframes busPulse {
+      0% { transform: scale(1.0); opacity: 0.85; }
+      100% { transform: scale(2.2); opacity: 0; }
+    }
+
+    /* Major Intersection Marker */
+    .ix-wrap {
+      position: relative;
+      width: 24px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .ix-diamond {
+      width: 9px;
+      height: 9px;
+      border-radius: 2px;
+      transform: rotate(45deg);
+      background: rgba(15, 23, 42, 0.85);
+      border: 1.5px solid rgba(148, 163, 184, 0.55);
+      transition: all 0.35s ease;
+      z-index: 3;
+    }
+
+    .ix-wrap.state-near .ix-diamond {
+      width: 11px;
+      height: 11px;
+      background: var(--ix-color, #38bdf8);
+      border-color: #ffffff;
+      box-shadow: 0 0 14px var(--ix-color, #38bdf8), 0 0 24px var(--ix-color, #38bdf8);
+    }
+
+    .ix-wrap.state-at .ix-diamond {
+      width: 13px;
+      height: 13px;
+      background: #ffffff;
+      border-color: var(--ix-color, #38bdf8);
+      box-shadow: 0 0 18px #ffffff, 0 0 32px var(--ix-color, #38bdf8);
+    }
+
+    .ix-sonar, .ix-sonar-2 {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      border: 2px solid var(--ix-color, #38bdf8);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .ix-wrap.state-near .ix-sonar {
+      animation: ixSonar 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    }
+
+    .ix-wrap.state-at .ix-sonar {
+      border-width: 2.5px;
+      animation: ixSonarFast 1.35s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    }
+
+    .ix-wrap.state-at .ix-sonar-2 {
+      border-width: 1.5px;
+      animation: ixSonarFast 1.35s cubic-bezier(0.16, 1, 0.3, 1) 0.55s infinite;
+    }
+
+    @keyframes ixSonar {
+      0% { transform: scale(1); opacity: 0.85; }
+      100% { transform: scale(3.6); opacity: 0; }
+    }
+
+    @keyframes ixSonarFast {
+      0% { transform: scale(1); opacity: 0.98; }
+      100% { transform: scale(4.8); opacity: 0; }
+    }
+
+    .ix-label {
+      position: absolute;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      padding: 2.5px 8px;
+      border-radius: 9999px;
+      background: rgba(7, 10, 18, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      color: rgba(203, 213, 225, 0.78);
+      pointer-events: none;
+      transition: all 0.35s ease;
+      backdrop-filter: blur(6px);
+      z-index: 6;
+    }
+
+    .ix-wrap.hide-quiet-label .ix-label {
+      opacity: 0;
+      transform: translateX(-50%) translateY(4px);
+    }
+
+    .ix-wrap.state-near .ix-label {
+      opacity: 1 !important;
+      transform: translateX(-50%) translateY(-2px) !important;
+      background: rgba(9, 13, 24, 0.92);
+      border-color: var(--ix-color, #38bdf8);
+      color: #ffffff;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.75);
+    }
+
+    .ix-wrap.state-at .ix-label {
+      opacity: 1 !important;
+      transform: translateX(-50%) translateY(-4px) scale(1.05) !important;
+      background: var(--ix-color, #38bdf8);
+      border-color: #ffffff;
+      color: #050811;
+      font-weight: 700;
+      box-shadow: 0 0 22px var(--ix-color, #38bdf8);
+    }
+
+    /* Art Mode transitions */
+    body.art-mode .hud-hide-in-art {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      transform: translateY(10px);
+    }
+    body.art-mode #artExitBtn {
+      opacity: 1 !important;
+      pointer-events: auto !important;
+    }
+    .hud-transition {
+      transition: opacity 0.45s ease, transform 0.45s ease;
+    }
+
+    /* Custom subtle scrollbars */
+    .thin-scroll::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    .thin-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.28);
+      border-radius: 999px;
+    }
+
+    /* Custom dark Leaflet popup */
+    .leaflet-popup-content-wrapper {
+      background: rgba(10, 14, 24, 0.94) !important;
+      color: #f1f5f9 !important;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 14px !important;
+      backdrop-filter: blur(16px);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65) !important;
+    }
+    .leaflet-popup-tip {
+      background: rgba(10, 14, 24, 0.94) !important;
+    }
+    .leaflet-popup-close-button {
+      color: #94a3b8 !important;
+      padding: 6px 8px 0 0 !important;
+    }
+  </style>
+</head>
+<body data-theme="neon">
+  <!-- Full-bleed Map -->
+  <div id="map"></div>
+  <div class="map-vignette"></div>
+
+  <!-- Floating Top-Left Brand & Clock (stays visible even in Art Mode) -->
+  <header class="fixed top-4 left-4 z-30 flex items-center gap-3 pointer-events-auto">
+    <div class="glass-panel rounded-2xl px-4 py-2.5 flex items-center gap-3.5">
+      <div class="relative flex items-center justify-center w-9 h-9 rounded-xl bg-white/5 border border-white/10">
+        <span id="liveDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_12px_#34d399] animate-pulse"></span>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm sm:text-base font-semibold tracking-wide uppercase" style="letter-spacing: 0.12em;">
+            Detroit · ConnectTen
+          </h1>
+          <span id="feedModeBadge" class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/30">
+            Live Sim
+          </span>
+        </div>
+        <div class="flex items-center gap-2.5 text-[11px] text-slate-400 mt-0.5 tabular-nums">
+          <span id="detroitClock">--:--:-- EST</span>
+          <span class="opacity-40">•</span>
+          <span id="activeSummary">0 buses · 0 hotspots</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Art Mode Exit Pill (only visible in Art Mode) -->
+  <button id="artExitBtn" type="button" class="fixed top-4 right-4 z-40 glass-panel rounded-full px-3.5 py-2 text-xs font-medium text-slate-200 hover:text-white flex items-center gap-2 opacity-0 pointer-events-none transition-opacity duration-300">
+    <i data-lucide="minimize-2" class="w-3.5 h-3.5"></i>
+    <span>Exit Art Mode (A)</span>
+  </button>
+
+  <!-- Top-Right Toolbar -->
+  <div class="fixed top-4 right-4 z-30 flex items-center gap-2 hud-transition hud-hide-in-art">
+    <!-- Theme Switcher -->
+    <div class="glass-panel rounded-xl p-1 hidden sm:flex items-center gap-1" role="group" aria-label="Theme">
+      <button type="button" data-theme-btn="neon" class="theme-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors bg-white/15 text-white">
+        Neon
+      </button>
+      <button type="button" data-theme-btn="artdeco" class="theme-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors text-slate-400 hover:text-white">
+        Art Deco
+      </button>
+      <button type="button" data-theme-btn="blueprint" class="theme-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors text-slate-400 hover:text-white">
+        Blueprint
+      </button>
+    </div>
+
+    <!-- Feed Connector -->
+    <button id="openFeedModalBtn" type="button" title="Connect Live Feed or Import JSON" class="glass-panel rounded-xl px-3 py-2 text-xs font-medium text-slate-200 hover:text-white hover:border-white/30 transition-all flex items-center gap-1.5">
+      <i data-lucide="radio" class="w-3.5 h-3.5 text-emerald-400"></i>
+      <span class="hidden md:inline">Feed</span>
+    </button>
+
+    <!-- Reset View -->
+    <button id="resetViewBtn" type="button" title="Reset Detroit View" class="glass-panel rounded-xl p-2 text-slate-200 hover:text-white hover:border-white/30 transition-all">
+      <i data-lucide="compass" class="w-4 h-4"></i>
+    </button>
+
+    <!-- Toggle Side HUD -->
+    <button id="toggleHudBtn" type="button" title="Toggle Intersection Radar" class="glass-panel rounded-xl p-2 text-slate-200 hover:text-white hover:border-white/30 transition-all">
+      <i data-lucide="panel-right" class="w-4 h-4"></i>
+    </button>
+
+    <!-- Art Mode Button -->
+    <button id="artModeBtn" type="button" title="Art / Wall Display Mode (Press A)" class="glass-panel rounded-xl px-3 py-2 text-xs font-medium text-amber-200 hover:text-white hover:border-amber-300/40 transition-all flex items-center gap-1.5">
+      <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+      <span class="hidden sm:inline">Art Mode</span>
+    </button>
+  </div>
+
+  <!-- Live Arrival Whisper Banner (Visible in both Normal & Art Mode when a bus hits a major intersection) -->
+  <div id="arrivalWhisper" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-all duration-500 opacity-0 translate-y-2">
+    <div class="glass-panel rounded-full px-4 py-1.5 flex items-center gap-2.5 text-xs shadow-2xl">
+      <span id="whisperBadge" class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-slate-950">4</span>
+      <span id="whisperText" class="text-slate-100 font-medium tracking-wide">Woodward arriving at Campus Martius</span>
+      <span id="whisperTag" class="text-[10px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-white/10 text-emerald-300">AT NODE</span>
+    </div>
+  </div>
+
+  <!-- Right Side Glass HUD: Major Intersection Radar + Controls -->
+  <aside id="sideHud" class="fixed top-20 right-4 bottom-24 w-72 sm:w-80 z-20 glass-panel rounded-2xl flex flex-col overflow-hidden hud-transition hud-hide-in-art">
+    <!-- HUD Header -->
+    <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <i data-lucide="radar" class="w-4 h-4 text-sky-400"></i>
+        <h2 class="text-xs font-semibold uppercase tracking-widest text-slate-200">Intersection Radar</h2>
+      </div>
+      <span id="hotspotCountBadge" class="text-[11px] font-semibold tabular-nums px-2 py-0.5 rounded-full bg-white/10 text-slate-200">
+        0 active
+      </span>
+    </div>
+
+    <!-- Active Intersections List -->
+    <div id="hotspotList" class="flex-1 overflow-y-auto thin-scroll p-3 space-y-2">
+      <!-- Dynamically populated -->
+    </div>
+
+    <!-- Display Controls Footer -->
+    <div class="p-3.5 border-t border-white/10 bg-black/25 space-y-3">
+      <!-- Proximity Radius Slider -->
+      <div>
+        <div class="flex items-center justify-between text-[11px] mb-1">
+          <span class="text-slate-400">Highlight Radius</span>
+          <span id="radiusValueLabel" class="font-medium text-slate-200 tabular-nums">400 m</span>
+        </div>
+        <input id="radiusSlider" type="range" min="200" max="800" step="50" value="400" class="w-full h-1.5 rounded-lg appearance-none cursor-pointer bg-slate-700 accent-sky-400" />
+      </div>
+
+      <!-- Playback & Speed + Toggles -->
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1">
+          <button id="playPauseBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium flex items-center gap-1 transition-colors">
+            <i data-lucide="pause" class="w-3.5 h-3.5"></i>
+            <span id="playPauseLabel">Live</span>
+          </button>
+          <button type="button" data-speed="1" class="speed-btn px-2 py-1.5 rounded-lg text-[11px] font-medium bg-sky-500/25 text-sky-200 border border-sky-400/30">1x</button>
+          <button type="button" data-speed="2" class="speed-btn px-2 py-1.5 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white">2x</button>
+          <button type="button" data-speed="4" class="speed-btn px-2 py-1.5 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white">4x</button>
+        </div>
+
+        <div class="flex items-center gap-1">
+          <button id="toggleLabelsBtn" type="button" title="Toggle Quiet Intersection Labels" class="p-1.5 rounded-lg bg-white/10 text-slate-200 hover:bg-white/20 transition-colors">
+            <i data-lucide="tag" class="w-3.5 h-3.5"></i>
+          </button>
+          <button id="toggleGlowBtn" type="button" title="Toggle Corridor Neon Glow" class="p-1.5 rounded-lg bg-sky-500/25 text-sky-200 border border-sky-400/30 transition-colors">
+            <i data-lucide="sun" class="w-3.5 h-3.5"></i>
+          </button>
+          <button id="toggleMapLabelsBtn" type="button" title="Toggle Street Labels" class="p-1.5 rounded-lg bg-sky-500/25 text-sky-200 border border-sky-400/30 transition-colors">
+            <i data-lucide="map" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile theme selector -->
+      <div class="flex sm:hidden items-center gap-1 pt-1">
+        <button type="button" data-theme-btn="neon" class="theme-btn flex-1 py-1 rounded-lg text-[11px] font-medium bg-white/15 text-white">Neon</button>
+        <button type="button" data-theme-btn="artdeco" class="theme-btn flex-1 py-1 rounded-lg text-[11px] font-medium text-slate-400">Art Deco</button>
+        <button type="button" data-theme-btn="blueprint" class="theme-btn flex-1 py-1 rounded-lg text-[11px] font-medium text-slate-400">Blueprint</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Bottom Floating ConnectTen Line Selector (Lines 1–10) -->
+  <nav class="fixed bottom-4 left-4 right-4 z-30 flex justify-center pointer-events-none hud-transition hud-hide-in-art" aria-label="ConnectTen Routes 1 through 10">
+    <div class="glass-panel rounded-2xl px-2.5 py-2 flex items-center gap-1.5 overflow-x-auto thin-scroll max-w-full pointer-events-auto">
+      <button id="allRoutesBtn" type="button" class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all bg-white text-slate-950 shadow-sm">
+        All 10
+      </button>
+      <div class="w-px h-5 bg-white/15 shrink-0 mx-0.5"></div>
+      <div id="routeFilterStrip" class="flex items-center gap-1.5">
+        <!-- Dynamically populated Lines 1–10 -->
+      </div>
+    </div>
+  </nav>
+
+  <!-- Live Feed / JSON Connector Modal -->
+  <div id="feedModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div class="glass-panel rounded-2xl max-w-lg w-full p-5 border border-white/15 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center">
+            <i data-lucide="radio" class="w-4 h-4 text-emerald-400"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold text-white">DDOT Data Source & Live Feed</h3>
+            <p class="text-[11px] text-slate-400">ConnectTen Lines 1–10 Geometry & Vehicle Telemetry</p>
+          </div>
+        </div>
+        <button id="closeFeedModalBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- GIS Geometry Status -->
+      <div class="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between text-xs">
+        <span class="text-slate-300">City of Detroit GIS Route Shapes</span>
+        <span id="gisStatusText" class="font-medium text-sky-300">Loading ArcGIS...</span>
+      </div>
+
+      <!-- Live Endpoint Input -->
+      <div class="space-y-2">
+        <label for="feedUrlInput" class="block text-xs font-medium text-slate-300">
+          Live Vehicle Feed URL (HTTPS JSON / GTFS-RT JSON Proxy)
+        </label>
+        <div class="flex gap-2">
+          <input id="feedUrlInput" type="url" placeholder="https://your-proxy.example/ddot-vehicles.json" class="flex-1 rounded-xl bg-black/40 border border-white/15 px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+          <button id="connectFeedBtn" type="button" class="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs transition-colors">
+            Connect
+          </button>
+        </div>
+        <p class="text-[11px] text-slate-400 leading-relaxed">
+          Supports GTFS-RT JSON (<code class="text-slate-300">entity[].vehicle</code>) or arrays of <code class="text-slate-300">{ route_id, lat, lng, bearing, vehicle_id }</code>. Automatically filters to DDOT routes 1–10.
+        </p>
+      </div>
+
+      <!-- JSON Upload -->
+      <div class="flex items-center justify-between gap-3 pt-1">
+        <label class="cursor-pointer px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-slate-200 flex items-center gap-2 transition-colors">
+          <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+          <span>Load Vehicle JSON File</span>
+          <input id="jsonFileInput" type="file" accept=".json,application/json" class="hidden" />
+        </label>
+
+        <button id="useSimModeBtn" type="button" class="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-emerald-300 text-xs font-medium transition-colors">
+          Use Live ConnectTen Simulation
+        </button>
+      </div>
+
+      <div id="feedModalMsg" class="hidden rounded-xl px-3 py-2 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed top-20 left-4 z-50 space-y-2 pointer-events-none"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // -----------------------------------------------------------------------
+      // 1. TOOL-GROUNDED DETROIT DDOT CONNECTTEN DATA (LINES 1–10)
+      // -----------------------------------------------------------------------
+      const THEMES = {
+        neon: {
+          1: '#ff6b6b', // Vernor - Electric Coral
+          2: '#f59e0b', // Michigan - Motor Amber
+          3: '#38bdf8', // Grand River - Cyan Pulse
+          4: '#22d3ee', // Woodward - Hyper Turquoise
+          5: '#a78bfa', // Van Dyke-Lafayette - Techno Violet
+          6: '#f472b6', // Gratiot - Neon Rose
+          7: '#34d399', // Seven Mile - Emerald Mint
+          8: '#fb923c', // Warren - Sunset Orange
+          9: '#60a5fa', // Jefferson - Riverfront Blue
+          10: '#e879f9' // Greenfield - Orchid Glow
+        },
+        artdeco: {
+          1: '#e09f3e',
+          2: '#f4d35e',
+          3: '#c89b3c',
+          4: '#ffe6a7',
+          5: '#b5835a',
+          6: '#d4a373',
+          7: '#64b6ac',
+          8: '#e6b89c',
+          9: '#84a98c',
+          10: '#f2cc8f'
+        },
+        blueprint: {
+          1: '#93c5fd',
+          2: '#60a5fa',
+          3: '#38bdf8',
+          4: '#f8fafc',
+          5: '#818cf8',
+          6: '#7dd3fc',
+          7: '#2dd4bf',
+          8: '#bae6fd',
+          9: '#3b82f6',
+          10: '#c4b5fd'
+        }
+      };
+
+      // Official DDOT ConnectTen Corridors (1–10) with tool-verified Detroit coordinates
+      const ROUTES = [
+        {
+          id: 1,
+          name: 'Vernor',
+          corridor: 'Southwest Detroit ↔ Downtown',
+          coords: [
+            [42.3314, -83.0522], // Rosa Parks Transit Center
+            [42.3259, -83.0765], // Bagley / Corktown
+            [42.3168, -83.1044], // Vernor & Junction / Clark Park
+            [42.3134, -83.1224], // Vernor & Central
+            [42.3120, -83.1260], // Vernor & Springwells
+            [42.3090, -83.1340]  // Vernor & Woodmere
+          ]
+        },
+        {
+          id: 2,
+          name: 'Michigan',
+          corridor: 'Dearborn Border ↔ Downtown',
+          coords: [
+            [42.3317, -83.0462], // Campus Martius
+            [42.3314, -83.0522], // Rosa Parks TC
+            [42.3301, -83.0772], // Michigan Central / Corktown
+            [42.3312, -83.1159], // Michigan & Livernois
+            [42.3312, -83.1262], // Michigan & Central
+            [42.3308, -83.1579]  // Michigan & Wyoming
+          ]
+        },
+        {
+          id: 3,
+          name: 'Grand River',
+          corridor: 'Northwest Detroit ↔ Downtown',
+          coords: [
+            [42.3317, -83.0462], // Campus Martius
+            [42.3314, -83.0522], // Rosa Parks TC
+            [42.3499, -83.0922], // 5181 Grand River Ave
+            [42.3725, -83.1474], // 10560 Grand River / Livernois
+            [42.3863, -83.1824], // 14020 Grand River / Schaefer
+            [42.3890, -83.1982]  // Grand River & Greenfield
+          ]
+        },
+        {
+          id: 4,
+          name: 'Woodward',
+          corridor: 'State Fair / 8 Mile ↔ Downtown',
+          coords: [
+            [42.3317, -83.0462], // Campus Martius
+            [42.3370, -83.0510], // Grand Circus / Adams
+            [42.3480, -83.0570], // Woodward & Mack
+            [42.3594, -83.0644], // Woodward & Warren / DIA
+            [42.3711, -83.0697], // New Center / Fisher Bldg
+            [42.4036, -83.0955], // Highland Park / Davison
+            [42.4197, -83.1103], // Palmer Park / McNichols
+            [42.4322, -83.1073], // Woodward & 7 Mile
+            [42.4500, -83.1200]  // Woodward & 8 Mile / State Fair
+          ]
+        },
+        {
+          id: 5,
+          name: 'Van Dyke-Lafayette',
+          corridor: 'Bel Air / 8 Mile ↔ Downtown',
+          coords: [
+            [42.3314, -83.0522], // Rosa Parks TC
+            [42.3317, -83.0462], // Campus Martius
+            [42.3382, -83.0323], // 1565 E Lafayette
+            [42.3717, -83.0194], // Van Dyke / Gratiot
+            [42.3903, -83.0154], // Van Dyke & Harper
+            [42.4327, -83.0245], // Van Dyke & 7 Mile
+            [42.4457, -83.0245]  // Van Dyke & 8 Mile
+          ]
+        },
+        {
+          id: 6,
+          name: 'Gratiot',
+          corridor: 'Eastside / 8 Mile ↔ Downtown',
+          coords: [
+            [42.3317, -83.0462], // Campus Martius
+            [42.3456, -83.0394], // Eastern Market / Gratiot & Russell
+            [42.3634, -83.0249], // 3681 Gratiot Ave
+            [42.3717, -83.0194], // 7011 Gratiot Ave
+            [42.3779, -83.0153], // 7811 Gratiot Ave / Van Dyke
+            [42.4200, -82.9790], // Gratiot & Houston Whittier
+            [42.4363, -82.9769]  // 14383 Gratiot Ave / 7 Mile
+          ]
+        },
+        {
+          id: 7,
+          name: 'Seven Mile',
+          corridor: 'Crosstown North (West ↔ East)',
+          coords: [
+            [42.4310, -83.1994], // 7 Mile & Greenfield
+            [42.4315, -83.1490], // 7 Mile & Livernois
+            [42.4322, -83.1073], // 7 Mile & Woodward
+            [42.4329, -83.0751], // 7 Mile & Dequindre
+            [42.4327, -83.0245], // 7 Mile & Van Dyke
+            [42.4363, -82.9769], // 7 Mile & Gratiot
+            [42.4220, -82.9400]  // Morang / Eastside
+          ]
+        },
+        {
+          id: 8,
+          name: 'Warren',
+          corridor: 'Crosstown Mid-City (West ↔ East)',
+          coords: [
+            [42.3422, -83.1959], // W Warren & Greenfield
+            [42.3436, -83.1772], // W Warren & Schaefer
+            [42.3448, -83.1329], // W Warren & Livernois
+            [42.3528, -83.0738], // W Warren & Trumbull / WSU
+            [42.3594, -83.0644], // Woodward & Warren / Midtown
+            [42.3680, -83.0154]  // E Warren & Van Dyke
+          ]
+        },
+        {
+          id: 9,
+          name: 'Jefferson',
+          corridor: 'Riverfront East ↔ Downtown',
+          coords: [
+            [42.3314, -83.0522], // Rosa Parks TC
+            [42.3317, -83.0462], // Campus Martius
+            [42.3428, -83.0121], // 3472 E Jefferson Ave
+            [42.3539, -82.9910], // 8415 E Jefferson Ave / Belle Isle
+            [42.3606, -82.9823], // 9911 E Jefferson Ave
+            [42.3672, -82.9659]  // 12200 E Jefferson Ave / Conner
+          ]
+        },
+        {
+          id: 10,
+          name: 'Greenfield',
+          corridor: 'Westside North–South Corridor',
+          coords: [
+            [42.3349, -83.1954], // Greenfield & Ford Rd (Dearborn)
+            [42.3422, -83.1959], // Greenfield & Warren
+            [42.3578, -83.1968], // Greenfield & Joy
+            [42.3770, -83.1980], // Greenfield & Plymouth
+            [42.3890, -83.1982], // Greenfield & Grand River
+            [42.4160, -83.1988], // Greenfield & McNichols
+            [42.4310, -83.1994], // Greenfield & 7 Mile
+            [42.4400, -83.2000]  // Greenfield & 8 Mile
+          ]
+        }
+      ];
+
+      // 20 Tool-Verified Major Detroit Intersections & Transit Hubs
+      const INTERSECTIONS = [
+        { id: 'ix-rptc', name: 'Rosa Parks Transit Center', district: 'Downtown Hub', lat: 42.3314, lng: -83.0522, lines: [1, 2, 3, 5, 9] },
+        { id: 'ix-cm', name: 'Campus Martius', district: 'Zero-Mile Origin', lat: 42.3317, lng: -83.0462, lines: [2, 3, 4, 5, 6, 9] },
+        { id: 'ix-ww', name: 'Woodward & Warren', district: 'Midtown / DIA', lat: 42.3594, lng: -83.0644, lines: [4, 8] },
+        { id: 'ix-nc', name: 'Woodward & Grand Blvd', district: 'New Center', lat: 42.3711, lng: -83.0697, lines: [4] },
+        { id: 'ix-w8', name: 'Woodward & 8 Mile', district: 'State Fair TC', lat: 42.4500, lng: -83.1200, lines: [4] },
+        { id: 'ix-w7', name: 'Woodward & 7 Mile', district: 'Palmer Park North', lat: 42.4322, lng: -83.1073, lines: [4, 7] },
+        { id: 'ix-em', name: 'Gratiot & Russell', district: 'Eastern Market', lat: 42.3456, lng: -83.0394, lines: [5, 6] },
+        { id: 'ix-g7', name: 'Gratiot & 7 Mile', district: 'Eastside', lat: 42.4363, lng: -82.9769, lines: [6, 7] },
+        { id: 'ix-vd7', name: 'Van Dyke & 7 Mile', district: 'Northeast', lat: 42.4327, lng: -83.0245, lines: [5, 7] },
+        { id: 'ix-vdh', name: 'Van Dyke & Harper', district: 'Eastside', lat: 42.3903, lng: -83.0154, lines: [5, 6] },
+        { id: 'ix-jbi', name: 'E Jefferson & Belle Isle', district: 'Riverfront', lat: 42.3544, lng: -82.9846, lines: [9] },
+        { id: 'ix-jc', name: 'E Jefferson & Conner', district: 'East Riverfront', lat: 42.3672, lng: -82.9659, lines: [9] },
+        { id: 'ix-mcs', name: 'Michigan & 15th', district: 'Michigan Central', lat: 42.3301, lng: -83.0772, lines: [1, 2] },
+        { id: 'ix-ml', name: 'Michigan & Livernois', district: 'Southwest', lat: 42.3312, lng: -83.1159, lines: [2] },
+        { id: 'ix-vj', name: 'Vernor & Junction', district: 'Clark Park / SW', lat: 42.3168, lng: -83.1044, lines: [1] },
+        { id: 'ix-grl', name: 'Grand River & Livernois', district: 'Russell Woods', lat: 42.3725, lng: -83.1474, lines: [3] },
+        { id: 'ix-grg', name: 'Grand River & Greenfield', district: 'Northwest', lat: 42.3890, lng: -83.1982, lines: [3, 10] },
+        { id: 'ix-7g', name: '7 Mile & Greenfield', district: 'Northwest Hub', lat: 42.4310, lng: -83.1994, lines: [7, 10] },
+        { id: 'ix-wg', name: 'Warren & Greenfield', district: 'Westside', lat: 42.3422, lng: -83.1959, lines: [8, 10] },
+        { id: 'ix-wl', name: 'Warren & Livernois', district: 'West Mid-City', lat: 42.3448, lng: -83.1329, lines: [8] }
+      ];
+
+      // -----------------------------------------------------------------------
+      // 2. APPLICATION STATE
+      // -----------------------------------------------------------------------
+      const state = {
+        theme: 'neon',
+        activeRoutes: new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+        soloRoute: null,
+        nearRadius: 400, // meters
+        atRadius: 160,   // meters (derived proportionally)
+        playing: true,
+        speed: 1,
+        showQuietLabels: false,
+        showGlow: true,
+        showMapLabels: true,
+        artMode: false,
+        hudOpen: true,
+        dataMode: 'SIMULATED', // 'SIMULATED' | 'LIVE_FEED' | 'UPLOADED'
+        liveFeedUrl: '',
+        pollTimer: null,
+        rafId: null,
+        lastFrameTime: performance.now(),
+        lastWhisperKey: '',
+        whisperTimeout: null,
+        buses: [],
+        intersectionStatus: new Map() // ix.id -> { level: 'quiet'|'near'|'at', buses: [], color }
+      };
+
+      // -----------------------------------------------------------------------
+      // 3. MAP INITIALIZATION (KEYLESS ARCGIS DARK GRAY CANVAS)
+      // -----------------------------------------------------------------------
+      const DETROIT_CENTER = [42.376, -83.058];
+      const DETROIT_ZOOM = 11.75;
+
+      const map = L.map('map', {
+        center: DETROIT_CENTER,
+        zoom: DETROIT_ZOOM,
+        zoomSnap: 0.25,
+        minZoom: 10,
+        maxZoom: 16,
+        zoomControl: false,
+        attributionControl: true
+      });
+
+      const baseTileLayer = L.tileLayer(
+        'https://services.arcgisonline.com/arcgis/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+        {
+          attribution: 'Tiles &copy; Esri · DDOT ConnectTen (Lines 1–10)',
+          maxZoom: 16
+        }
+      ).addTo(map);
+
+      const refTileLayer = L.tileLayer(
+        'https://services.arcgisonline.com/arcgis/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+        {
+          maxZoom: 16,
+          opacity: 0.62
+        }
+      ).addTo(map);
+
+      // Map Layer Groups
+      const routeGlowLayers = new Map();
+      const routeCoreLayers = new Map();
+      const intersectionMarkers = new Map();
+      const busMarkers = new Map();
+
+      // -----------------------------------------------------------------------
+      // 4. GEOMETRY & HAVERSINE HELPERS
+      // -----------------------------------------------------------------------
+      function haversineMeters(lat1, lng1, lat2, lng2) {
+        const R = 6371000;
+        const toRad = d => (d * Math.PI) / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLng = toRad(lng2 - lng1);
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+          Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function computeBearing(lat1, lng1, lat2, lng2) {
+        const toRad = d => (d * Math.PI) / 180;
+        const toDeg = r => (r * 180) / Math.PI;
+        const y = Math.sin(toRad(lng2 - lng1)) * Math.cos(toRad(lat2));
+        const x =
+          Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+          Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lng2 - lng1));
+        return (toDeg(Math.atan2(y, x)) + 360) % 360;
+      }
+
+      function buildPolylineMetrics(coords) {
+        const cumDist = [0];
+        let total = 0;
+        for (let i = 1; i < coords.length; i++) {
+          total += haversineMeters(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1]);
+          cumDist.push(total);
+        }
+        return { coords, cumDist, total: Math.max(total, 1) };
+      }
+
+      function samplePointAlongRoute(metrics, fraction) {
+        const f = Math.max(0, Math.min(1, fraction));
+        const target = f * metrics.total;
+        const { coords, cumDist } = metrics;
+        let idx = 0;
+        while (idx < cumDist.length - 2 && cumDist[idx + 1] < target) {
+          idx++;
+        }
+        const segStart = cumDist[idx];
+        const segLen = Math.max(cumDist[idx + 1] - segStart, 0.001);
+        const t = (target - segStart) / segLen;
+        const lat = coords[idx][0] + (coords[idx + 1][0] - coords[idx][0]) * t;
+        const lng = coords[idx][1] + (coords[idx + 1][1] - coords[idx][1]) * t;
+        const bearing = computeBearing(coords[idx][0], coords[idx][1], coords[idx + 1][0], coords[idx + 1][1]);
+        return { lat, lng, bearing };
+      }
+
+      // Route metrics store (updated when live City of Detroit ArcGIS geometry loads)
+      const routeMetricsMap = new Map();
+      const routeDisplayPartsMap = new Map();
+      ROUTES.forEach(r => {
+        routeMetricsMap.set(r.id, buildPolylineMetrics(r.coords));
+        routeDisplayPartsMap.set(r.id, [r.coords]);
+      });
+
+      function stitchLineParts(parts) {
+        if (!parts || parts.length === 0) return [];
+        const remaining = parts.map(p => p.slice()).filter(p => p.length >= 2);
+        if (remaining.length === 0) return [];
+        const chains = [];
+        while (remaining.length > 0) {
+          let chain = remaining.shift();
+          let merged = true;
+          while (merged) {
+            merged = false;
+            const head = chain[0];
+            const tail = chain[chain.length - 1];
+            let bestIdx = -1;
+            let bestMode = '';
+            let bestDist = 350; // meters
+            for (let i = 0; i < remaining.length; i++) {
+              const p = remaining[i];
+              const pHead = p[0];
+              const pTail = p[p.length - 1];
+              const dTailHead = haversineMeters(tail[0], tail[1], pHead[0], pHead[1]);
+              const dTailTail = haversineMeters(tail[0], tail[1], pTail[0], pTail[1]);
+              const dHeadTail = haversineMeters(head[0], head[1], pTail[0], pTail[1]);
+              const dHeadHead = haversineMeters(head[0], head[1], pHead[0], pHead[1]);
+              if (dTailHead < bestDist) { bestDist = dTailHead; bestIdx = i; bestMode = 'th'; }
+              if (dTailTail < bestDist) { bestDist = dTailTail; bestIdx = i; bestMode = 'tt'; }
+              if (dHeadTail < bestDist) { bestDist = dHeadTail; bestIdx = i; bestMode = 'ht'; }
+              if (dHeadHead < bestDist) { bestDist = dHeadHead; bestIdx = i; bestMode = 'hh'; }
+            }
+            if (bestIdx !== -1) {
+              const p = remaining.splice(bestIdx, 1)[0];
+              if (bestMode === 'th') chain = chain.concat(p.slice(1));
+              else if (bestMode === 'tt') chain = chain.concat(p.reverse().slice(1));
+              else if (bestMode === 'ht') chain = p.concat(chain.slice(1));
+              else if (bestMode === 'hh') chain = p.reverse().concat(chain.slice(1));
+              merged = true;
+            }
+          }
+          chains.push(chain);
+        }
+        chains.sort((a, b) => buildPolylineMetrics(b).total - buildPolylineMetrics(a).total);
+        return chains[0];
+      }
+
+      function getRouteColor(routeId) {
+        return (THEMES[state.theme] && THEMES[state.theme][routeId]) || '#38bdf8';
+      }
+
+      // -----------------------------------------------------------------------
+      // 5. RENDER ROUTES & MAJOR INTERSECTIONS
+      // -----------------------------------------------------------------------
+      function renderRouteLines() {
+        ROUTES.forEach(route => {
+          if (routeGlowLayers.has(route.id)) {
+            map.removeLayer(routeGlowLayers.get(route.id));
+            map.removeLayer(routeCoreLayers.get(route.id));
+          }
+          const displayParts = routeDisplayPartsMap.get(route.id) || [routeMetricsMap.get(route.id).coords];
+          const color = getRouteColor(route.id);
+          const visible = state.activeRoutes.has(route.id);
+
+          const glow = L.polyline(displayParts, {
+            color: color,
+            weight: state.showGlow ? 9 : 0,
+            opacity: visible ? (state.showGlow ? 0.22 : 0) : 0,
+            lineCap: 'round',
+            lineJoin: 'round',
+            interactive: false
+          }).addTo(map);
+
+          const core = L.polyline(displayParts, {
+            color: color,
+            weight: visible ? 2.6 : 0,
+            opacity: visible ? 0.92 : 0,
+            lineCap: 'round',
+            lineJoin: 'round'
+          }).addTo(map);
+
+          core.on('click', () => {
+            toggleSoloRoute(route.id);
+          });
+
+          routeGlowLayers.set(route.id, glow);
+          routeCoreLayers.set(route.id, core);
+        });
+      }
+
+      function createIntersectionIcon(ix, statusObj) {
+        const level = statusObj ? statusObj.level : 'quiet';
+        const color = (statusObj && statusObj.color) || '#38bdf8';
+        const hideQuiet = !state.showQuietLabels && level === 'quiet';
+        const stateClass = level === 'at' ? 'state-at' : level === 'near' ? 'state-near' : '';
+        const badgeText =
+          level === 'at'
+            ? `${ix.name} · AT`
+            : level === 'near'
+            ? `${ix.name} · NEAR`
+            : ix.name;
+
+        return L.divIcon({
+          className: '',
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+          html: `
+            <div class="ix-wrap ${stateClass} ${hideQuiet ? 'hide-quiet-label' : ''}" style="--ix-color:${color};">
+              <div class="ix-sonar"></div>
+              <div class="ix-sonar-2"></div>
+              <div class="ix-diamond"></div>
+              <div class="ix-label">${badgeText}</div>
+            </div>
+          `
+        });
+      }
+
+      function initIntersectionMarkers() {
+        INTERSECTIONS.forEach(ix => {
+          const initStatus = { level: 'quiet', buses: [], color: '#38bdf8' };
+          state.intersectionStatus.set(ix.id, initStatus);
+          const marker = L.marker([ix.lat, ix.lng], {
+            icon: createIntersectionIcon(ix, initStatus),
+            zIndexOffset: 200
+          }).addTo(map);
+
+          marker.on('click', () => {
+            const st = state.intersectionStatus.get(ix.id);
+            const activeInfo =
+              st && st.buses.length
+                ? st.buses
+                    .map(
+                      b =>
+                        `<div class="flex items-center justify-between gap-3 py-1 border-t border-white/10 text-xs">
+                           <span class="flex items-center gap-1.5">
+                             <span class="w-4 h-4 rounded-full inline-flex items-center justify-center text-[9px] font-bold text-slate-950" style="background:${getRouteColor(b.routeId)}">${b.routeId}</span>
+                             <span>${b.routeName} (${b.vehicleId})</span>
+                           </span>
+                           <span class="tabular-nums font-semibold ${b.dist <= state.atRadius ? 'text-emerald-300' : 'text-sky-300'}">${Math.round(b.dist)} m</span>
+                         </div>`
+                    )
+                    .join('')
+                : `<div class="text-xs text-slate-400 pt-1">No ConnectTen bus within ${state.nearRadius} m right now.</div>`;
+
+            marker
+              .bindPopup(
+                `<div class="min-w-[210px] space-y-1.5">
+                   <div class="text-[10px] uppercase tracking-wider text-slate-400">${ix.district}</div>
+                   <div class="text-sm font-semibold text-white">${ix.name}</div>
+                   <div class="text-[11px] text-slate-300">Lines: ${ix.lines.map(l => '#' + l).join(', ')}</div>
+                   <div class="pt-1">${activeInfo}</div>
+                 </div>`,
+                { offset: [0, -8] }
+              )
+              .openPopup();
+          });
+
+          intersectionMarkers.set(ix.id, marker);
+        });
+      }
+
+      // -----------------------------------------------------------------------
+      // 6. SIMULATED CONNECTTEN BUS FLEET (28 LIVE BUSES ACROSS LINES 1–10)
+      // -----------------------------------------------------------------------
+      function initSimulatedBuses() {
+        clearBusMarkers();
+        state.buses = [];
+        let serial = 1101;
+        ROUTES.forEach(route => {
+          // 3 buses on major trunklines (3, 4, 6, 7), 2–3 on others = 28 active vehicles
+          const count = [3, 4, 6, 7, 8, 10].includes(route.id) ? 3 : 2;
+          for (let i = 0; i < count; i++) {
+            const dir = i % 2 === 0 ? 1 : -1;
+            const progress = ((i / count) + (route.id * 0.07)) % 1;
+            const speedMps = 7.5 + ((route.id * 7 + i * 13) % 5) * 0.7; // ~17–24 mph urban corridor pace
+            const metrics = routeMetricsMap.get(route.id);
+            const pt = samplePointAlongRoute(metrics, progress);
+            const bus = {
+              id: `sim-${route.id}-${i}`,
+              vehicleId: `DDOT-${serial++}`,
+              routeId: route.id,
+              routeName: route.name,
+              progress,
+              dir,
+              speedMps,
+              lat: pt.lat,
+              lng: pt.lng,
+              bearing: dir === 1 ? pt.bearing : (pt.bearing + 180) % 360,
+              proximityState: 'cruise', // 'cruise' | 'near' | 'at'
+              nearestIx: null,
+              nearestDist: Infinity
+            };
+            state.buses.push(bus);
+          }
+        });
+        syncBusMarkers();
+      }
+
+      function clearBusMarkers() {
+        busMarkers.forEach(m => map.removeLayer(m));
+        busMarkers.clear();
+      }
+
+      function createBusIcon(bus) {
+        const color = getRouteColor(bus.routeId);
+        const proxClass = bus.proximityState === 'at' ? 'is-at' : bus.proximityState === 'near' ? 'is-near' : '';
+        return L.divIcon({
+          className: '',
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+          html: `
+            <div class="bus-marker-wrap ${proxClass}" style="--bus-color:${color};">
+              <div class="bus-halo" style="background:${color};"></div>
+              <div class="bus-heading-arrow" style="transform: translateX(-50%) rotate(${Math.round(bus.bearing)}deg);"></div>
+              <div class="bus-core" style="background:${color};">${bus.routeId}</div>
+            </div>
+          `
+        });
+      }
+
+      function syncBusMarkers() {
+        const activeIds = new Set();
+        state.buses.forEach(bus => {
+          const visible = state.activeRoutes.has(bus.routeId);
+          if (!visible) {
+            if (busMarkers.has(bus.id)) {
+              map.removeLayer(busMarkers.get(bus.id));
+              busMarkers.delete(bus.id);
+            }
+            return;
+          }
+          activeIds.add(bus.id);
+          if (!busMarkers.has(bus.id)) {
+            const marker = L.marker([bus.lat, bus.lng], {
+              icon: createBusIcon(bus),
+              zIndexOffset: 500
+            }).addTo(map);
+
+            marker.on('click', () => {
+              const mph = Math.round(bus.speedMps * 2.237);
+              const ixLine = bus.nearestIx
+                ? `${bus.nearestIx.name} (${Math.round(bus.nearestDist)} m)`
+                : 'In transit';
+              marker
+                .bindPopup(
+                  `<div class="min-w-[200px] space-y-1.5">
+                     <div class="flex items-center gap-2">
+                       <span class="w-6 h-6 rounded-full inline-flex items-center justify-center text-xs font-bold text-slate-950" style="background:${getRouteColor(bus.routeId)}">${bus.routeId}</span>
+                       <div>
+                         <div class="text-sm font-semibold text-white">Line ${bus.routeId} · ${bus.routeName}</div>
+                         <div class="text-[10px] text-slate-400">${bus.vehicleId} · ${bus.dir === 1 ? 'Outbound' : 'Inbound'}</div>
+                       </div>
+                     </div>
+                     <div class="grid grid-cols-2 gap-2 pt-1.5 border-t border-white/10 text-[11px]">
+                       <div><span class="text-slate-400 block">Speed</span><span class="font-semibold tabular-nums">${mph} mph</span></div>
+                       <div><span class="text-slate-400 block">Heading</span><span class="font-semibold tabular-nums">${Math.round(bus.bearing)}°</span></div>
+                     </div>
+                     <div class="text-[11px] pt-1 border-t border-white/10">
+                       <span class="text-slate-400">Nearest Major Node:</span>
+                       <div class="font-medium text-sky-200 mt-0.5">${ixLine}</div>
+                     </div>
+                   </div>`,
+                  { offset: [0, -10] }
+                )
+                .openPopup();
+            });
+            busMarkers.set(bus.id, marker);
+          } else {
+            const marker = busMarkers.get(bus.id);
+            marker.setLatLng([bus.lat, bus.lng]);
+            marker.setIcon(createBusIcon(bus));
+          }
+        });
+
+        // Remove stale markers
+        busMarkers.forEach((m, id) => {
+          if (!activeIds.has(id)) {
+            map.removeLayer(m);
+            busMarkers.delete(id);
+          }
+        });
+      }
+
+      // -----------------------------------------------------------------------
+      // 7. REAL-TIME INTERSECTION PROXIMITY ENGINE
+      // -----------------------------------------------------------------------
+      let lastHudRender = 0;
+
+      function evaluateProximities(now) {
+        state.atRadius = Math.round(state.nearRadius * 0.42);
+        const visibleBuses = state.buses.filter(b => state.activeRoutes.has(b.routeId));
+
+        // Reset intersection statuses
+        const nextIxMap = new Map();
+        INTERSECTIONS.forEach(ix => {
+          nextIxMap.set(ix.id, { level: 'quiet', buses: [], color: '#38bdf8' });
+        });
+
+        let topArrival = null;
+
+        visibleBuses.forEach(bus => {
+          let bestIx = null;
+          let bestDist = Infinity;
+          INTERSECTIONS.forEach(ix => {
+            const d = haversineMeters(bus.lat, bus.lng, ix.lat, ix.lng);
+            if (d < bestDist) {
+              bestDist = d;
+              bestIx = ix;
+            }
+            if (d <= state.nearRadius) {
+              const entry = nextIxMap.get(ix.id);
+              entry.buses.push({
+                busId: bus.id,
+                vehicleId: bus.vehicleId,
+                routeId: bus.routeId,
+                routeName: bus.routeName,
+                dist: d
+              });
+            }
+          });
+
+          bus.nearestIx = bestIx;
+          bus.nearestDist = bestDist;
+          if (bestDist <= state.atRadius) {
+            bus.proximityState = 'at';
+          } else if (bestDist <= state.nearRadius) {
+            bus.proximityState = 'near';
+          } else {
+            bus.proximityState = 'cruise';
+          }
+        });
+
+        // Update intersection markers only when state changes or periodically
+        let activeHotspotCount = 0;
+        const activeHotspots = [];
+
+        INTERSECTIONS.forEach(ix => {
+          const entry = nextIxMap.get(ix.id);
+          entry.buses.sort((a, b) => a.dist - b.dist);
+          if (entry.buses.length > 0) {
+            const closest = entry.buses[0];
+            entry.level = closest.dist <= state.atRadius ? 'at' : 'near';
+            entry.color = getRouteColor(closest.routeId);
+            activeHotspotCount++;
+            activeHotspots.push({ ix, entry, closest });
+
+            if (entry.level === 'at' && (!topArrival || closest.dist < topArrival.closest.dist)) {
+              topArrival = { ix, closest };
+            }
+          }
+
+          const prev = state.intersectionStatus.get(ix.id);
+          const changed =
+            !prev ||
+            prev.level !== entry.level ||
+            prev.color !== entry.color;
+
+          state.intersectionStatus.set(ix.id, entry);
+          if (changed) {
+            const marker = intersectionMarkers.get(ix.id);
+            if (marker) {
+              marker.setIcon(createIntersectionIcon(ix, entry));
+              marker.setZIndexOffset(entry.level === 'at' ? 420 : entry.level === 'near' ? 320 : 200);
+            }
+          }
+        });
+
+        // Trigger arrival whisper banner when a new AT-intersection arrival occurs
+        if (topArrival) {
+          const key = `${topArrival.closest.busId}@${topArrival.ix.id}`;
+          if (key !== state.lastWhisperKey) {
+            state.lastWhisperKey = key;
+            showArrivalWhisper(topArrival.closest, topArrival.ix);
+          }
+        }
+
+        // Update HUD at ~4 Hz so DOM stays silky smooth
+        if (now - lastHudRender > 260) {
+          lastHudRender = now;
+          renderHotspotHud(activeHotspots, visibleBuses.length);
+        }
+      }
+
+      function showArrivalWhisper(closest, ix) {
+        const el = document.getElementById('arrivalWhisper');
+        const badge = document.getElementById('whisperBadge');
+        const text = document.getElementById('whisperText');
+        const tag = document.getElementById('whisperTag');
+        const color = getRouteColor(closest.routeId);
+
+        badge.textContent = String(closest.routeId);
+        badge.style.background = color;
+        text.textContent = `Line ${closest.routeId} ${closest.routeName} at ${ix.name}`;
+        tag.textContent = `${Math.round(closest.dist)} m`;
+
+        el.classList.remove('opacity-0', 'translate-y-2');
+        el.classList.add('opacity-100', 'translate-y-0');
+
+        if (state.whisperTimeout) clearTimeout(state.whisperTimeout);
+        state.whisperTimeout = setTimeout(() => {
+          el.classList.add('opacity-0', 'translate-y-2');
+          el.classList.remove('opacity-100', 'translate-y-0');
+        }, 4200);
+      }
+
+      function renderHotspotHud(activeHotspots, busCount) {
+        const summaryEl = document.getElementById('activeSummary');
+        const countBadge = document.getElementById('hotspotCountBadge');
+        const listEl = document.getElementById('hotspotList');
+
+        summaryEl.textContent = `${busCount} buses · ${activeHotspots.length} hotspot${activeHotspots.length === 1 ? '' : 's'}`;
+        countBadge.textContent = `${activeHotspots.length} active`;
+
+        if (activeHotspots.length === 0) {
+          listEl.innerHTML = `
+            <div class="rounded-xl border border-dashed border-white/10 p-5 text-center space-y-1.5">
+              <div class="text-xs font-medium text-slate-300">All Corridors Cruising</div>
+              <p class="text-[11px] text-slate-400">Intersections will illuminate automatically as ConnectTen buses enter ${state.nearRadius} m.</p>
+            </div>
+          `;
+          return;
+        }
+
+        // Sort: AT first, then closest distance
+        activeHotspots.sort((a, b) => {
+          if (a.entry.level !== b.entry.level) return a.entry.level === 'at' ? -1 : 1;
+          return a.closest.dist - b.closest.dist;
+        });
+
+        listEl.innerHTML = activeHotspots
+          .map(({ ix, entry, closest }) => {
+            const color = getRouteColor(closest.routeId);
+            const isAt = entry.level === 'at';
+            const extraCount = entry.buses.length - 1;
+            return `
+              <button type="button" data-fly-ix="${ix.id}" class="w-full text-left rounded-xl p-2.5 transition-all bg-white/[0.04] hover:bg-white/[0.1] border ${isAt ? 'border-white/30' : 'border-white/10'} flex items-start gap-2.5 group">
+                <span class="mt-0.5 w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[11px] font-bold text-slate-950 shadow-lg" style="background:${color}; box-shadow: 0 0 12px ${color};">
+                  ${closest.routeId}
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center justify-between gap-1.5">
+                    <span class="text-xs font-semibold text-white truncate">${ix.name}</span>
+                    <span class="shrink-0 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${isAt ? 'bg-emerald-400/20 text-emerald-300 border border-emerald-400/35' : 'bg-sky-400/15 text-sky-300 border border-sky-400/25'}">
+                      ${isAt ? 'AT NODE' : 'NEAR'}
+                    </span>
+                  </div>
+                  <div class="flex items-center justify-between text-[11px] text-slate-400 mt-0.5">
+                    <span class="truncate">${closest.routeName}${extraCount > 0 ? ` +${extraCount} more` : ''}</span>
+                    <span class="tabular-nums text-slate-300 font-medium">${Math.round(closest.dist)} m</span>
+                  </div>
+                </div>
+              </button>
+            `;
+          })
+          .join('');
+      }
+
+      // Delegate click on hotspot list to smoothly fly to intersection
+      document.getElementById('hotspotList').addEventListener('click', e => {
+        const btn = e.target.closest('[data-fly-ix]');
+        if (!btn) return;
+        const ixId = btn.getAttribute('data-fly-ix');
+        const ix = INTERSECTIONS.find(item => item.id === ixId);
+        if (ix) {
+          map.flyTo([ix.lat, ix.lng], 14, { duration: 1.1 });
+          const marker = intersectionMarkers.get(ix.id);
+          if (marker) {
+            setTimeout(() => marker.fire('click'), 650);
+          }
+        }
+      });
+
+      // -----------------------------------------------------------------------
+      // 8. ANIMATION LOOP (60 FPS SMOOTH MOTION)
+      // -----------------------------------------------------------------------
+      function animate(now) {
+        const dt = Math.min((now - state.lastFrameTime) / 1000, 0.25);
+        state.lastFrameTime = now;
+
+        if (state.dataMode === 'SIMULATED' && state.playing) {
+          state.buses.forEach(bus => {
+            const metrics = routeMetricsMap.get(bus.routeId);
+            const distStep = bus.speedMps * state.speed * dt * 2.4; // gently scaled for visual elegance
+            const fracStep = distStep / metrics.total;
+            bus.progress += bus.dir * fracStep;
+
+            if (bus.progress >= 1) {
+              bus.progress = 1;
+              bus.dir = -1;
+            } else if (bus.progress <= 0) {
+              bus.progress = 0;
+              bus.dir = 1;
+            }
+
+            const pt = samplePointAlongRoute(metrics, bus.progress);
+            bus.lat = pt.lat;
+            bus.lng = pt.lng;
+            bus.bearing = bus.dir === 1 ? pt.bearing : (pt.bearing + 180) % 360;
+          });
+          syncBusMarkers();
+        }
+
+        evaluateProximities(now);
+        state.rafId = requestAnimationFrame(animate);
+      }
+
+      // -----------------------------------------------------------------------
+      // 9. LIVE CITY OF DETROIT ARCGIS ROUTE GEOMETRY UPGRADE (CORS-ENABLED)
+      // -----------------------------------------------------------------------
+      async function fetchOfficialDetroitRoutes() {
+        const statusEl = document.getElementById('gisStatusText');
+        const url =
+          'https://services2.arcgis.com/qvkbeam7Wirps6zC/arcgis/rest/services/DDOT_Bus_Routes/FeatureServer/0/query?where=1%3D1&outFields=route_number,route_name,direction&outSR=4326&f=geojson';
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 12000);
+          const resp = await fetch(url, { signal: controller.signal });
+          clearTimeout(timer);
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          const geojson = await resp.json();
+          if (!geojson || !Array.isArray(geojson.features)) throw new Error('Invalid GeoJSON');
+
+          let matchedCount = 0;
+          const partsByRoute = new Map();
+
+          geojson.features.forEach(feat => {
+            const props = feat.properties || {};
+            const rawNum =
+              props.route_number ??
+              props.ROUTE_NUMBER ??
+              props.RouteNum ??
+              props.route_short_name ??
+              props.ROUTE_NUM ??
+              props.route_id ??
+              props.Route ??
+              props.ROUTE ??
+              '';
+            const cleanStr = String(rawNum).trim();
+            if (!/^0?(10|[1-9])$/.test(cleanStr)) return;
+            const num = parseInt(cleanStr, 10);
+            if (num >= 1 && num <= 10 && feat.geometry) {
+              const geom = feat.geometry;
+              const featParts = [];
+              if (geom.type === 'LineString' && Array.isArray(geom.coordinates) && geom.coordinates.length >= 2) {
+                featParts.push(geom.coordinates.map(c => [c[1], c[0]]));
+              } else if (geom.type === 'MultiLineString' && Array.isArray(geom.coordinates)) {
+                geom.coordinates.forEach(part => {
+                  if (Array.isArray(part) && part.length >= 2) {
+                    featParts.push(part.map(c => [c[1], c[0]]));
+                  }
+                });
+              }
+              if (featParts.length > 0) {
+                if (!partsByRoute.has(num)) partsByRoute.set(num, []);
+                partsByRoute.get(num).push(...featParts);
+              }
+            }
+          });
+
+          partsByRoute.forEach((allParts, routeId) => {
+            const stitched = stitchLineParts(allParts);
+            const m = buildPolylineMetrics(stitched);
+            if (m.total >= 3000) {
+              routeDisplayPartsMap.set(routeId, allParts);
+              routeMetricsMap.set(routeId, m);
+              matchedCount++;
+            }
+          });
+
+          if (matchedCount > 0) {
+            renderRouteLines();
+            // Immediately snap simulated buses onto the official street-level GIS paths
+            if (state.dataMode === 'SIMULATED') {
+              state.buses.forEach(bus => {
+                const metrics = routeMetricsMap.get(bus.routeId);
+                const pt = samplePointAlongRoute(metrics, bus.progress);
+                bus.lat = pt.lat;
+                bus.lng = pt.lng;
+                bus.bearing = bus.dir === 1 ? pt.bearing : (pt.bearing + 180) % 360;
+              });
+              syncBusMarkers();
+            }
+            statusEl.textContent = `Synced (${matchedCount}/10 official Detroit GIS lines)`;
+            statusEl.className = 'font-medium text-emerald-300';
+            showToast(`Synced ${matchedCount}/10 official Detroit DDOT street routes`);
+          } else {
+            statusEl.textContent = 'Using verified Detroit corridors';
+            statusEl.className = 'font-medium text-amber-300';
+          }
+        } catch (_err) {
+          statusEl.textContent = 'Using verified Detroit corridors';
+          statusEl.className = 'font-medium text-amber-300';
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // 10. CUSTOM LIVE VEHICLE FEED / JSON IMPORT
+      // -----------------------------------------------------------------------
+      function parseVehiclePayload(data) {
+        const parsed = [];
+        // Format A: GTFS-RT JSON { entity: [ { vehicle: { trip, position, vehicle } } ] }
+        if (data && Array.isArray(data.entity)) {
+          data.entity.forEach((ent, i) => {
+            const v = ent.vehicle;
+            if (!v || !v.position) return;
+            const rNum = parseInt(String((v.trip && v.trip.route_id) || '').replace(/[^0-9]/g, ''), 10);
+            if (rNum >= 1 && rNum <= 10) {
+              const route = ROUTES.find(r => r.id === rNum);
+              parsed.push({
+                id: `live-${ent.id || i}`,
+                vehicleId: (v.vehicle && (v.vehicle.label || v.vehicle.id)) || `BUS-${i + 1}`,
+                routeId: rNum,
+                routeName: route ? route.name : `Line ${rNum}`,
+                lat: Number(v.position.latitude),
+                lng: Number(v.position.longitude),
+                bearing: Number(v.position.bearing || 0),
+                speedMps: Number(v.position.speed || 8),
+                dir: 1,
+                proximityState: 'cruise',
+                nearestIx: null,
+                nearestDist: Infinity
+              });
+            }
+          });
+        } else if (Array.isArray(data) || (data && Array.isArray(data.vehicles))) {
+          const arr = Array.isArray(data) ? data : data.vehicles;
+          arr.forEach((item, i) => {
+            const rNum = parseInt(String(item.route_id ?? item.route ?? item.rt ?? '').replace(/[^0-9]/g, ''), 10);
+            const lat = Number(item.lat ?? item.latitude);
+            const lng = Number(item.lng ?? item.lon ?? item.longitude);
+            if (rNum >= 1 && rNum <= 10 && !Number.isNaN(lat) && !Number.isNaN(lng)) {
+              const route = ROUTES.find(r => r.id === rNum);
+              parsed.push({
+                id: `live-${item.id || item.vehicle_id || i}`,
+                vehicleId: String(item.vehicle_id || item.vid || `DDOT-${i + 1}`),
+                routeId: rNum,
+                routeName: route ? route.name : `Line ${rNum}`,
+                lat,
+                lng,
+                bearing: Number(item.bearing ?? item.hdg ?? 0),
+                speedMps: Number(item.speed ?? 8),
+                dir: 1,
+                proximityState: 'cruise',
+                nearestIx: null,
+                nearestDist: Infinity
+              });
+            }
+          });
+        }
+        return parsed;
+      }
+
+      async function pollLiveFeed(url) {
+        try {
+          const resp = await fetch(url);
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          const data = await resp.json();
+          const vehicles = parseVehiclePayload(data);
+          if (vehicles.length === 0) {
+            showFeedModalMessage('Connected, but no active ConnectTen (Lines 1–10) vehicles found in payload.', 'warn');
+            return false;
+          }
+          state.buses = vehicles;
+          syncBusMarkers();
+          evaluateProximities(performance.now());
+          return true;
+        } catch (err) {
+          showFeedModalMessage(`Could not load feed (${err.message}). Staying on current telemetry.`, 'error');
+          return false;
+        }
+      }
+
+      function showFeedModalMessage(text, type) {
+        const el = document.getElementById('feedModalMsg');
+        el.textContent = text;
+        el.classList.remove('hidden', 'bg-emerald-500/15', 'text-emerald-300', 'bg-rose-500/15', 'text-rose-300', 'bg-amber-500/15', 'text-amber-200');
+        if (type === 'ok') el.classList.add('bg-emerald-500/15', 'text-emerald-300');
+        else if (type === 'warn') el.classList.add('bg-amber-500/15', 'text-amber-200');
+        else el.classList.add('bg-rose-500/15', 'text-rose-300');
+      }
+
+      function showToast(msg) {
+        const container = document.getElementById('toastContainer');
+        const toast = document.createElement('div');
+        toast.className = 'glass-panel rounded-xl px-3.5 py-2 text-xs text-slate-100 shadow-lg transition-opacity duration-300';
+        toast.textContent = msg;
+        container.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          setTimeout(() => toast.remove(), 350);
+        }, 3000);
+      }
+
+      // -----------------------------------------------------------------------
+      // 11. UI CONTROLS & EVENT LISTENERS
+      // -----------------------------------------------------------------------
+      function renderRouteFilterStrip() {
+        const strip = document.getElementById('routeFilterStrip');
+        const allBtn = document.getElementById('allRoutesBtn');
+        const allSelected = state.activeRoutes.size === 10;
+
+        allBtn.className = allSelected
+          ? 'shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all bg-white text-slate-950 shadow-sm'
+          : 'shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all bg-white/10 text-slate-300 hover:bg-white/20';
+
+        strip.innerHTML = ROUTES.map(r => {
+          const active = state.activeRoutes.has(r.id);
+          const color = getRouteColor(r.id);
+          return `
+            <button type="button" data-route-id="${r.id}" class="shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all border ${
+              active
+                ? 'bg-white/10 text-white border-white/25'
+                : 'bg-transparent text-slate-500 border-transparent opacity-55 hover:opacity-85'
+            }">
+              <span class="w-4 h-4 rounded-full inline-flex items-center justify-center text-[10px] font-bold text-slate-950" style="background:${color}; ${active ? `box-shadow: 0 0 8px ${color};` : ''}">${r.id}</span>
+              <span class="hidden md:inline">${r.name}</span>
+            </button>
+          `;
+        }).join('');
+      }
+
+      function toggleSoloRoute(routeId) {
+        if (state.soloRoute === routeId) {
+          state.soloRoute = null;
+          state.activeRoutes = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        } else {
+          state.soloRoute = routeId;
+          state.activeRoutes = new Set([routeId]);
+        }
+        renderRouteFilterStrip();
+        renderRouteLines();
+        syncBusMarkers();
+        evaluateProximities(performance.now());
+      }
+
+      document.getElementById('routeFilterStrip').addEventListener('click', e => {
+        const btn = e.target.closest('[data-route-id]');
+        if (!btn) return;
+        const id = Number(btn.getAttribute('data-route-id'));
+        if (state.activeRoutes.size === 10) {
+          // First click from All 10 solos that line for quick exploration
+          state.soloRoute = id;
+          state.activeRoutes = new Set([id]);
+        } else if (state.activeRoutes.has(id)) {
+          state.activeRoutes.delete(id);
+          state.soloRoute = null;
+          if (state.activeRoutes.size === 0) {
+            state.activeRoutes = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+          }
+        } else {
+          state.activeRoutes.add(id);
+          state.soloRoute = null;
+        }
+        renderRouteFilterStrip();
+        renderRouteLines();
+        syncBusMarkers();
+        evaluateProximities(performance.now());
+      });
+
+      document.getElementById('allRoutesBtn').addEventListener('click', () => {
+        state.soloRoute = null;
+        state.activeRoutes = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        renderRouteFilterStrip();
+        renderRouteLines();
+        syncBusMarkers();
+        evaluateProximities(performance.now());
+      });
+
+      // Theme switching
+      function setTheme(themeKey) {
+        state.theme = themeKey;
+        document.body.setAttribute('data-theme', themeKey);
+        document.querySelectorAll('.theme-btn').forEach(btn => {
+          const isMatch = btn.getAttribute('data-theme-btn') === themeKey;
+          btn.className = isMatch
+            ? 'theme-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors bg-white/15 text-white'
+            : 'theme-btn px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors text-slate-400 hover:text-white';
+        });
+        renderRouteFilterStrip();
+        renderRouteLines();
+        syncBusMarkers();
+        // Force intersection icon color refresh
+        INTERSECTIONS.forEach(ix => {
+          const st = state.intersectionStatus.get(ix.id);
+          if (st && st.buses.length > 0) {
+            st.color = getRouteColor(st.buses[0].routeId);
+          }
+          const m = intersectionMarkers.get(ix.id);
+          if (m) m.setIcon(createIntersectionIcon(ix, st));
+        });
+      }
+
+      document.querySelectorAll('[data-theme-btn]').forEach(btn => {
+        btn.addEventListener('click', () => setTheme(btn.getAttribute('data-theme-btn')));
+      });
+
+      // Art Mode toggle
+      function setArtMode(enabled) {
+        state.artMode = enabled;
+        document.body.classList.toggle('art-mode', enabled);
+      }
+      document.getElementById('artModeBtn').addEventListener('click', () => setArtMode(true));
+      document.getElementById('artExitBtn').addEventListener('click', () => setArtMode(false));
+
+      // Toggle Side HUD
+      document.getElementById('toggleHudBtn').addEventListener('click', () => {
+        state.hudOpen = !state.hudOpen;
+        const hud = document.getElementById('sideHud');
+        hud.style.display = state.hudOpen ? 'flex' : 'none';
+      });
+
+      // Reset View
+      document.getElementById('resetViewBtn').addEventListener('click', () => {
+        map.flyTo(DETROIT_CENTER, DETROIT_ZOOM, { duration: 1.0 });
+      });
+
+      // Proximity Radius Slider
+      document.getElementById('radiusSlider').addEventListener('input', e => {
+        state.nearRadius = Number(e.target.value);
+        document.getElementById('radiusValueLabel').textContent = `${state.nearRadius} m`;
+        evaluateProximities(performance.now());
+      });
+
+      // Play / Pause
+      document.getElementById('playPauseBtn').addEventListener('click', () => {
+        state.playing = !state.playing;
+        const label = document.getElementById('playPauseLabel');
+        const btn = document.getElementById('playPauseBtn');
+        label.textContent = state.playing ? 'Live' : 'Paused';
+        btn.querySelector('i').setAttribute('data-lucide', state.playing ? 'pause' : 'play');
+        lucide.createIcons();
+      });
+
+      // Simulation Speed
+      document.querySelectorAll('.speed-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.speed = Number(btn.getAttribute('data-speed'));
+          document.querySelectorAll('.speed-btn').forEach(b => {
+            const active = Number(b.getAttribute('data-speed')) === state.speed;
+            b.className = active
+              ? 'speed-btn px-2 py-1.5 rounded-lg text-[11px] font-medium bg-sky-500/25 text-sky-200 border border-sky-400/30'
+              : 'speed-btn px-2 py-1.5 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white';
+          });
+        });
+      });
+
+      // Toggle Quiet Labels
+      document.getElementById('toggleLabelsBtn').addEventListener('click', e => {
+        state.showQuietLabels = !state.showQuietLabels;
+        const btn = e.currentTarget;
+        btn.className = state.showQuietLabels
+          ? 'p-1.5 rounded-lg bg-sky-500/25 text-sky-200 border border-sky-400/30 transition-colors'
+          : 'p-1.5 rounded-lg bg-white/10 text-slate-200 hover:bg-white/20 transition-colors';
+        INTERSECTIONS.forEach(ix => {
+          const m = intersectionMarkers.get(ix.id);
+          if (m) m.setIcon(createIntersectionIcon(ix, state.intersectionStatus.get(ix.id)));
+        });
+      });
+
+      // Toggle Route Glow
+      document.getElementById('toggleGlowBtn').addEventListener('click', e => {
+        state.showGlow = !state.showGlow;
+        const btn = e.currentTarget;
+        btn.className = state.showGlow
+          ? 'p-1.5 rounded-lg bg-sky-500/25 text-sky-200 border border-sky-400/30 transition-colors'
+          : 'p-1.5 rounded-lg bg-white/10 text-slate-400 hover:bg-white/20 transition-colors';
+        renderRouteLines();
+      });
+
+      // Toggle Basemap Labels
+      document.getElementById('toggleMapLabelsBtn').addEventListener('click', e => {
+        state.showMapLabels = !state.showMapLabels;
+        const btn = e.currentTarget;
+        btn.className = state.showMapLabels
+          ? 'p-1.5 rounded-lg bg-sky-500/25 text-sky-200 border border-sky-400/30 transition-colors'
+          : 'p-1.5 rounded-lg bg-white/10 text-slate-400 hover:bg-white/20 transition-colors';
+        refTileLayer.setOpacity(state.showMapLabels ? 0.62 : 0);
+      });
+
+      // Feed Modal
+      const feedModal = document.getElementById('feedModal');
+      document.getElementById('openFeedModalBtn').addEventListener('click', () => {
+        feedModal.classList.remove('hidden');
+        feedModal.classList.add('flex');
+      });
+      document.getElementById('closeFeedModalBtn').addEventListener('click', () => {
+        feedModal.classList.add('hidden');
+        feedModal.classList.remove('flex');
+      });
+      feedModal.addEventListener('click', e => {
+        if (e.target === feedModal) {
+          feedModal.classList.add('hidden');
+          feedModal.classList.remove('flex');
+        }
+      });
+
+      document.getElementById('connectFeedBtn').addEventListener('click', async () => {
+        const url = document.getElementById('feedUrlInput').value.trim();
+        if (!url || !url.startsWith('https://')) {
+          showFeedModalMessage('Please enter a valid HTTPS JSON endpoint URL.', 'error');
+          return;
+        }
+        showFeedModalMessage('Connecting to live feed...', 'warn');
+        const ok = await pollLiveFeed(url);
+        if (ok) {
+          state.dataMode = 'LIVE_FEED';
+          state.liveFeedUrl = url;
+          document.getElementById('feedModeBadge').textContent = 'Live API';
+          showFeedModalMessage('Connected! Polling live ConnectTen vehicles every 10s.', 'ok');
+          if (state.pollTimer) clearInterval(state.pollTimer);
+          state.pollTimer = setInterval(() => pollLiveFeed(url), 10000);
+        }
+      });
+
+      document.getElementById('jsonFileInput').addEventListener('change', e => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const json = JSON.parse(String(reader.result));
+            const vehicles = parseVehiclePayload(json);
+            if (vehicles.length === 0) {
+              showFeedModalMessage('No ConnectTen (Lines 1–10) vehicles found in JSON file.', 'warn');
+              return;
+            }
+            if (state.pollTimer) clearInterval(state.pollTimer);
+            state.dataMode = 'UPLOADED';
+            state.buses = vehicles;
+            syncBusMarkers();
+            evaluateProximities(performance.now());
+            document.getElementById('feedModeBadge').textContent = 'JSON Data';
+            showFeedModalMessage(`Loaded ${vehicles.length} ConnectTen vehicles from ${file.name}.`, 'ok');
+          } catch (err) {
+            showFeedModalMessage('Invalid JSON file: ' + err.message, 'error');
+          }
+        };
+        reader.readAsText(file);
+      });
+
+      document.getElementById('useSimModeBtn').addEventListener('click', () => {
+        if (state.pollTimer) clearInterval(state.pollTimer);
+        state.dataMode = 'SIMULATED';
+        document.getElementById('feedModeBadge').textContent = 'Live Sim';
+        initSimulatedBuses();
+        showFeedModalMessage('Switched to Live ConnectTen Simulation.', 'ok');
+        showToast('ConnectTen live corridor simulation active');
+      });
+
+      // Keyboard shortcut: 'A' toggles Art Mode, 'Space' toggles Play/Pause
+      window.addEventListener('keydown', e => {
+        if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+        if (e.key === 'a' || e.key === 'A') {
+          setArtMode(!state.artMode);
+        } else if (e.key === 'Escape' && state.artMode) {
+          setArtMode(false);
+        }
+      });
+
+      // Live Detroit Clock
+      function updateClock() {
+        try {
+          const fmt = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/Detroit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: true
+          });
+          document.getElementById('detroitClock').textContent = fmt.format(new Date()) + ' DET';
+        } catch (_e) {
+          document.getElementById('detroitClock').textContent = new Date().toLocaleTimeString();
+        }
+      }
+
+      // Collapse side HUD automatically on narrow screens so map stays unobstructed
+      if (window.innerWidth < 768) {
+        state.hudOpen = false;
+        document.getElementById('sideHud').style.display = 'none';
+      }
+
+      // -----------------------------------------------------------------------
+      // 12. BOOTSTRAP
+      // -----------------------------------------------------------------------
+      lucide.createIcons();
+      renderRouteFilterStrip();
+      renderRouteLines();
+      initIntersectionMarkers();
+      initSimulatedBuses();
+      updateClock();
+      setInterval(updateClock, 1000);
+      fetchOfficialDetroitRoutes();
+      state.rafId = requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
